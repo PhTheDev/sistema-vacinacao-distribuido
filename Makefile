@@ -1,7 +1,5 @@
-# ==============================================================================
 # Makefile - Sistema Distribuido de Saude (Acre + Roraima | CRC32)
 # Municipios <-> Estado via ONC RPC (libtirpc) | Estado <-> Federacao via Socket TCP
-# ==============================================================================
 
 CC           := gcc
 RPCGEN       := rpcgen

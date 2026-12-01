@@ -18,7 +18,6 @@
  *   OK|<detalhes>\n  ou  ERRO|<detalhes>\n
  */
 
-/* Envia uma mensagem generica via TCP para a Federacao e le a resposta em resp_buf. */
 int federacao_enviar_mensagem(
     const SistemaConfig *cfg,
     const char *mensagem,
@@ -26,7 +25,6 @@ int federacao_enviar_mensagem(
     size_t resp_len
 );
 
-/* Notifica esgotamento de estoque em um municipio e solicita novas doses a Federacao. */
 int federacao_notificar_esgotamento(
     const SistemaConfig *cfg,
     uint16_t codigo_municipio,
@@ -39,7 +37,6 @@ int federacao_notificar_esgotamento(
     size_t resp_len
 );
 
-/* Solicita remanejamento interestadual (Cenario 4: usuario de outro estado vacina aqui). */
 int federacao_solicitar_remanejamento(
     const SistemaConfig *cfg,
     uint8_t estado_origem,
@@ -53,7 +50,6 @@ int federacao_solicitar_remanejamento(
     size_t resp_len
 );
 
-/* Envia relatorio de distribuicao e necessidade de vacinas do Estado a Federacao. */
 int federacao_enviar_distribuicao(
     const SistemaConfig *cfg,
     uint32_t estoque_reserva_atual,

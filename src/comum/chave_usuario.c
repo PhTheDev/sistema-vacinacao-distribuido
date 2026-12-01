@@ -24,7 +24,6 @@ int chave_empacotar(const ChaveUsuarioDados *dados, ChaveUsuarioEmpacotada *out)
 
     memset(out->bytes, 0, sizeof(out->bytes));
 
-    /* 64 bits de usuario_id em Big-Endian (bytes 0..7) */
     for (int i = 0; i < 8; ++i) {
         int shift = (7 - i) * 8;
         out->bytes[i] = (uint8_t)((dados->usuario_id >> shift) & 0xFFu);
@@ -50,7 +49,6 @@ int chave_desempacotar(const ChaveUsuarioEmpacotada *emp, ChaveUsuarioDados *out
         return -1;
     }
 
-    /* Os 6 bits menos significativos de bytes[10] devem ser 0 */
     if ((emp->bytes[10] & 0x3Fu) != 0u) {
         return -1;
     }
@@ -102,7 +100,6 @@ int chave_de_hex(const char *hex, ChaveUsuarioEmpacotada *out) {
         out->bytes[i] = (uint8_t)((hi << 4) | lo);
     }
 
-    /* Valida bits de padding */
     if ((out->bytes[10] & 0x3Fu) != 0u) {
         return -1;
     }
