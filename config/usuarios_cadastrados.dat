@@ -1,0 +1,32 @@
+# ==============================================================================
+# Cadastro Previo de Cidadaos (ID unico de 82 bits gerado automaticamente)
+# Formato: usuario_id;codigo_uf;codigo_municipio;cidade_origem;nome_cidadao
+# ==============================================================================
+
+# --- Moradores do ACRE (UF=1) ---
+1001;1;101;Rio_Branco;Ana_Paula_Silva
+1002;1;101;Rio_Branco;Bruno_Oliveira
+1003;1;102;Cruzeiro_do_Sul;Camila_Ferreira
+1004;1;103;Sena_Madureira;Diego_Santos
+1005;1;104;Tarauaca;Eduarda_Lima
+1006;1;105;Feijo;Felipe_Costa
+1007;1;106;Brasileia;Gabriela_Rocha
+1008;1;107;Senador_Guiomard;Henrique_Alves
+1009;1;108;Placido_de_Castro;Isabela_Martins
+1010;1;109;Xapuri;Joao_Pedro_Souza
+1011;1;110;Mancio_Lima;Karina_Mendes
+1012;1;110;Mancio_Lima;Lucas_Pereira
+1013;1;111;Epitaciolandia;Mariana_Gomes
+1014;1;111;Epitaciolandia;Nicolas_Barbosa
+1015;1;112;Rodrigues_Alves;Olivia_Ribeiro
+
+# --- Moradores de RORAIMA (UF=23 - 2o Estado da simulacao) ---
+2001;23;201;Boa_Vista;Paulo_Henrique_RR
+2002;23;201;Boa_Vista;Rafaela_Castro_RR
+2003;23;202;Rorainopolis;Samuel_Teixeira_RR
+2004;23;210;Iracema;Tatiane_Nunes_RR
+
+# --- Moradores de OUTROS ESTADOS (para testar Cenario 4) ---
+3001;4;401;Manaus;Victor_Hugo_AM
+3002;9;901;Goiania;Wanessa_Dias_GO
+3003;25;500;Sao_Paulo;Yuri_Carvalho_SP
