@@ -1,4 +1,8 @@
-/* interface RPC municipio <-> estado */
+/*
+ * Definicao da interface ONC RPC (rpcgen / libtirpc)
+ * Comunicacao Municipio (cliente RPC) <-> Estado (servidor RPC)
+ * Suporta Vacinacao e Consultas Medicas com integridade CRC32.
+ */
 
 const VACINA_CHAVE_LEN = 11;
 const VACINA_NOME_MAX  = 64;

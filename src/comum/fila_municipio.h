@@ -18,8 +18,8 @@ typedef struct {
     TipoEventoMunicipio    tipo;
     ChaveUsuarioEmpacotada chave;
     uint32_t               quantidade;
-    char                   descricao[64];
-    uint32_t               crc32;
+    char                   descricao[64]; /* Nome da vacina ou sintoma/especialidade */
+    uint32_t               crc32;         /* CRC32 de integridade do evento */
     int64_t                timestamp;
 } EventoPendenteMunicipio;
 
@@ -30,12 +30,16 @@ typedef struct {
     uint32_t                 estoque_vacinas;
     uint32_t                 vagas_consultas;
     uint32_t                 proximo_id_local;
-    EventoPendenteMunicipio *itens;
+    EventoPendenteMunicipio *itens; /* Vetor dinamico em memoria */
     size_t                   qtd;
     size_t                   capacidade;
     char                     caminho_arquivo[256];
 } ArmazenamentoMunicipio;
 
+/*
+ * Inicializa o vetor em memoria do municipio e persiste em arquivo identificado
+ * pelo NOME DA CIDADE: <dir_dados>/<Nome_Cidade>_<codigo>.dat
+ */
 int mun_store_init(
     ArmazenamentoMunicipio *st,
     const char *dir_dados,

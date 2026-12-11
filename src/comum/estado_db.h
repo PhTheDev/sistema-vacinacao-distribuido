@@ -6,6 +6,12 @@
 
 #include "estados_uf.h"
 
+/*
+ * Persistencia em arquivos de texto estruturados do Estado (sem necessidade de SGBD):
+ *   <dir_db>/municipios_<SIGLA>.dat       : estoque, vagas, atendimentos e ajustes (-1/+1) por cidade
+ *   <dir_db>/ocorrencias_<SIGLA>.dat      : historico completo com chave 82b e CRC32
+ *   <dir_db>/outros_estados_<SIGLA>.dat   : vetor de 32 posicoes (27 estados) para consultas e vacinas
+ */
 
 typedef struct {
     uint16_t codigo;
@@ -15,8 +21,8 @@ typedef struct {
     uint32_t total_vacinacoes;
     uint32_t total_consultas;
     uint32_t total_bloqueios;
-    int32_t  ajuste_intermunicipal_vacinas;
-    int32_t  ajuste_intermunicipal_consultas;
+    int32_t  ajuste_intermunicipal_vacinas;   /* -1 na cidade de origem, +1 na cidade onde vacinou */
+    int32_t  ajuste_intermunicipal_consultas; /* -1 na cidade de origem, +1 na cidade onde consultou */
 } EstadoDbMunicipioRow;
 
 int estado_db_init(const char *dir_db, const char *sigla_uf, int reset);

@@ -87,6 +87,12 @@ static CLIENT *conectar_rpc_estado(const SistemaConfig *cfg) {
     return clnt;
 }
 
+/*
+ * Resolve o ID unico digitado pelo usuario automaticamente para:
+ *   - ChaveUsuarioEmpacotada (82 bits)
+ *   - usuario_id (64b), estado_origem (5b), municipio_origem (13b)
+ * Aceita chave hex de 22 chars (cadastrada ou direta) OU UID cadastrado no arquivo de usuarios.
+ */
 static int resolver_id_usuario(
     const ContextoMunicipio *ctx,
     const char *entrada_id,
@@ -104,6 +110,7 @@ static int resolver_id_usuario(
         return 0;
     }
 
+    /* Tambem permite chave empacotada de 82 bits (22 hex) mesmo que nao esteja listada */
     if (chave_de_hex(entrada_id, chave_out) == 0 &&
         chave_desempacotar(chave_out, dados_out) == 0 &&
         validar_usuario_id(dados_out->usuario_id) &&
@@ -119,6 +126,9 @@ static int resolver_id_usuario(
     return -1;
 }
 
+/* ============================================================================
+ * Registro LOCAL no Municipio (Vetor em Memoria + Arquivo com Nome da Cidade)
+ * ============================================================================ */
 
 static int registrar_evento_local(
     ContextoMunicipio *ctx,
@@ -196,11 +206,14 @@ static int registrar_evento_local(
     }
 
     if (sem_saldo) {
-        printf("[%s] BLOQUEIO LOCAL (Cenario 2 - %s): saldo=%u < solicitado=%u. Guardado em %s.\n",
-               ctx->mun->nome, rotulo, *saldo_local, quantidade, ctx->store.caminho_arquivo);
+        printf("[%s] BLOQUEIO LOCAL (Cenario 2 - %s): paciente NAO atendido (saldo=%u < solicitado=%u).\n",
+               ctx->mun->nome, rotulo, *saldo_local, quantidade);
+        printf("             Alerta de ESGOTAMENTO salvo na fila (%s). Use op. 4 para avisar o Estado ou op. 7 para receber lote da Federacao.\n",
+               ctx->store.caminho_arquivo);
         return STATUS_SEM_ESTOQUE;
     }
 
+    /* Informa imediatamente qual regra de compensacao (-1) sera aplicada no fechamento */
     if (dados_u.codigo_estado != ctx->cfg->estado_codigo) {
         printf("[%s] [%s LOCAL -> CENARIO 4] Paciente de OUTRO ESTADO (%s/UF=%u): anotado -%u para %s (enviado ao Estado -> Federacao).\n",
                ctx->mun->nome, rotulo, uf_sigla(dados_u.codigo_estado),
@@ -221,6 +234,9 @@ static int registrar_evento_local(
     return STATUS_OK;
 }
 
+/* ============================================================================
+ * DISPARO EM LOTE (Fechamento do Dia sob Demanda via ONC RPC -> Estado)
+ * ============================================================================ */
 
 static int disparar_lote_para_estado(ContextoMunicipio *ctx) {
     if (ctx->store.qtd == 0) {
@@ -336,7 +352,10 @@ static int ver_saldo_no_estado(ContextoMunicipio *ctx) {
         return STATUS_ERRO_INTERNO;
     }
 
-    if (resp->status == STATUS_OK && ctx->store.qtd == 0) {
+    if (resp->status == STATUS_OK &&
+        (ctx->store.qtd == 0 ||
+         resp->estoque_vacinas_municipio > ctx->store.estoque_vacinas ||
+         resp->vagas_consultas_municipio > ctx->store.vagas_consultas)) {
         ctx->store.estoque_vacinas = resp->estoque_vacinas_municipio;
         ctx->store.vagas_consultas = resp->vagas_consultas_municipio;
         mun_store_salvar(&ctx->store);
@@ -427,9 +446,18 @@ static int executar_envio_mensal_federacao(ContextoMunicipio *ctx) {
         return STATUS_ERRO_INTERNO;
     }
 
-    printf("[%s/%s] <- FECHAMENTO MENSAL FEDERACAO | %s | fed_tcp=%d | %s\n",
+    if (resp->status == STATUS_OK) {
+        ctx->store.estoque_vacinas = resp->estoque_vacinas_municipio;
+        ctx->store.vagas_consultas = resp->vagas_consultas_municipio;
+        mun_store_salvar(&ctx->store);
+    }
+
+    printf("[%s/%s] <- LOTE/FECHAMENTO FEDERACAO | %s | V=%u C=%u | resUF=(V:%u,C:%u) | fed_tcp=%d\n",
            ctx->mun->nome, ctx->cfg->estado_sigla, status_para_texto(resp->status),
-           resp->federacao_notificada, resp->mensagem ? resp->mensagem : "");
+           resp->estoque_vacinas_municipio, resp->vagas_consultas_municipio,
+           resp->estoque_reserva_estado, resp->vagas_reserva_estado,
+           resp->federacao_notificada);
+    printf("             Detalhe: %s\n", resp->mensagem ? resp->mensagem : "");
 
     int st = resp->status;
     xdr_free((xdrproc_t)xdr_RespOperacao, (char *)resp);
@@ -463,7 +491,7 @@ static void executar_menu_interativo(ContextoMunicipio *ctx) {
         printf(" 4) DISPARAR / ENVIAR lote pendente para o Estado agora (RPC)\n");
         printf(" 5) Ver saldos atualizados no servidor do Estado\n");
         printf(" 6) Solicitar reposicao ao Estado (vacinas ou vagas de consulta)\n");
-        printf(" 7) Disparar fechamento mensal do Estado -> Federacao (Socket TCP)\n");
+        printf(" 7) Solicitar lote / fechamento com a Federacao (Socket TCP) e redistribuir\n");
         printf(" 8) Listar usuarios cadastrados (com seus IDs unicos de 82 bits)\n");
         printf(" 0) Sair\n");
 

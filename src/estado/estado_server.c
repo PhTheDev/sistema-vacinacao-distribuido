@@ -36,8 +36,8 @@ typedef struct {
     uint32_t total_consultas;
     uint32_t total_bloqueios_vacina;
     uint32_t total_bloqueios_consulta;
-    int32_t  ajuste_vacinas;
-    int32_t  ajuste_consultas;
+    int32_t  ajuste_vacinas;   /* -1 na cidade de origem, +1 na cidade onde vacinou */
+    int32_t  ajuste_consultas; /* -1 na cidade de origem, +1 na cidade onde consultou */
     uint32_t vacinas_pendentes_fed;
     uint32_t consultas_pendentes_fed;
 } EstadoMunicipioRuntime;
@@ -50,6 +50,11 @@ static uint32_t                g_reserva_consultas = 0;
 static uint32_t                g_seq_ocorrencia = 0;
 static char                    g_db_dir[256] = "";
 
+/*
+ * Vetores de 32 posicoes (indices 1..27 representam os 27 estados):
+ *   Linha 0 (FED_IDX_CONSULTAS): consultas medicas
+ *   Linha 1 (FED_IDX_VACINAS)  : vacinas
+ */
 static uint32_t g_qtd_outros_estados[2][UF_VETOR_POSICOES];
 static int32_t  g_saldo_outros_estados[2][UF_VETOR_POSICOES];
 
@@ -143,6 +148,51 @@ static void registrar_ocorrencia(
     persistir_arquivos_estado();
 }
 
+static void redistribuir_lote_federacao(uint32_t vac_lote, uint32_t cons_lote) {
+    if (vac_lote == 0 && cons_lote == 0) return;
+
+    g_reserva_vacinas += vac_lote;
+    g_reserva_consultas += cons_lote;
+
+    uint32_t dist_vac = 0;
+    uint32_t dist_cons = 0;
+
+    for (size_t i = 0; i < g_num_municipios; ++i) {
+        EstadoMunicipioRuntime *m = &g_municipios[i];
+
+        uint32_t meta_vac = m->vacinas_pendentes_fed;
+        if (m->estoque_vacinas < ESTOQUE_MINIMO_ALERTA) {
+            meta_vac += (ESTOQUE_MINIMO_ALERTA - m->estoque_vacinas);
+        }
+        if (meta_vac > g_reserva_vacinas) meta_vac = g_reserva_vacinas;
+        if (meta_vac > 0) {
+            m->estoque_vacinas += meta_vac;
+            g_reserva_vacinas -= meta_vac;
+            m->vacinas_pendentes_fed = 0;
+            dist_vac += meta_vac;
+        }
+
+        uint32_t meta_cons = m->consultas_pendentes_fed;
+        if (m->vagas_consultas < ESTOQUE_MINIMO_ALERTA) {
+            meta_cons += (ESTOQUE_MINIMO_ALERTA - m->vagas_consultas);
+        }
+        if (meta_cons > g_reserva_consultas) meta_cons = g_reserva_consultas;
+        if (meta_cons > 0) {
+            m->vagas_consultas += meta_cons;
+            g_reserva_consultas -= meta_cons;
+            m->consultas_pendentes_fed = 0;
+            dist_cons += meta_cons;
+        }
+    }
+
+    printf("[ESTADO-%s] Lote recebido da Federacao (+%u vacinas, +%u consultas) -> "
+           "Redistribuido aos municipios (+%u vac, +%u cons) | Reserva UF=(V:%u, C:%u)\n",
+           g_cfg.estado_sigla, vac_lote, cons_lote,
+           dist_vac, dist_cons, g_reserva_vacinas, g_reserva_consultas);
+    fflush(stdout);
+    persistir_arquivos_estado();
+}
+
 static int enviar_struct_para_federacao(uint8_t tipo_pacote, uint16_t mun_alerta, char *resp_msg, size_t resp_len) {
     PacoteFederacao pkt;
     memset(&pkt, 0, sizeof(pkt));
@@ -181,6 +231,9 @@ static int enviar_struct_para_federacao(uint8_t tipo_pacote, uint16_t mun_alerta
     RespostaFederacao resp;
     int rc = federacao_socket_enviar_pacote(&g_cfg, &pkt, &resp);
     if (rc == 0) {
+        if (resp.vacinas_enviadas > 0 || resp.vagas_consultas_enviadas > 0) {
+            redistribuir_lote_federacao(resp.vacinas_enviadas, resp.vagas_consultas_enviadas);
+        }
         if (resp_msg && resp_len > 0) {
             snprintf(resp_msg, resp_len, "OK proto=%u (%s)", resp.protocolo, resp.mensagem);
         }
@@ -194,6 +247,9 @@ static int enviar_struct_para_federacao(uint8_t tipo_pacote, uint16_t mun_alerta
     return 0;
 }
 
+/*
+ * Logica unificada de atendimento (Vacinacao e Consulta Medica) para os 4 cenarios.
+ */
 static RespOperacao *processar_atendimento(
     uint32_t tipo_recurso,
     const char chave_bytes[11],
@@ -260,6 +316,7 @@ static RespOperacao *processar_atendimento(
         return &resp;
     }
 
+    /* Validacao de integridade com CRC32 */
     if (!crc32_validar_evento(
             &chave_emp,
             (uint8_t)estado_atend,
@@ -294,7 +351,7 @@ static RespOperacao *processar_atendimento(
     uint32_t *pend_fed  = eh_consulta ? &mun->consultas_pendentes_fed : &mun->vacinas_pendentes_fed;
     uint32_t *reserva   = eh_consulta ? &g_reserva_consultas : &g_reserva_vacinas;
 
-    /* cenario 2: sem estoque */
+    /* CENARIO 2: Sem estoque/vaga no municipio */
     if (*saldo_mun < quantidade) {
         (*bloq_mun)++;
         (*pend_fed) += quantidade;
@@ -319,10 +376,11 @@ static RespOperacao *processar_atendimento(
         return &resp;
     }
 
+    /* Consome saldo e contabiliza atendimento */
     *saldo_mun -= quantidade;
     *total_mun += quantidade;
 
-    /* cenario 1 */
+    /* CENARIO 1: Usuario do proprio municipio */
     if (dados_u.codigo_estado == g_cfg.estado_codigo &&
         dados_u.codigo_municipio == mun->codigo) {
         resp.status = STATUS_OK;
@@ -343,18 +401,20 @@ static RespOperacao *processar_atendimento(
         return &resp;
     }
 
-    /* cenario 3 */
+    /* CENARIO 3: Outro municipio do MESMO estado -> anota -1 na cidade de origem e +1 reposicao */
     if (dados_u.codigo_estado == g_cfg.estado_codigo &&
         dados_u.codigo_municipio != mun->codigo) {
         EstadoMunicipioRuntime *mun_orig = buscar_municipio_rt(dados_u.codigo_municipio);
         const char *nome_orig = mun_orig ? mun_orig->nome : "CIDADE_ORIGEM";
 
+        /* Anota -1 na cidade de origem e +1 na cidade onde vacinou/consultou */
         *aj_mun += (int32_t)quantidade;
         if (mun_orig) {
             int32_t *aj_orig = eh_consulta ? &mun_orig->ajuste_consultas : &mun_orig->ajuste_vacinas;
             uint32_t *saldo_orig = eh_consulta ? &mun_orig->vagas_consultas : &mun_orig->estoque_vacinas;
             *aj_orig -= (int32_t)quantidade;
 
+            /* Transfere reposicao da cota da cidade de origem (ou reserva estadual) para a cidade atendida */
             if (*saldo_orig >= quantidade) {
                 *saldo_orig -= quantidade;
                 *saldo_mun += quantidade;
@@ -388,7 +448,11 @@ static RespOperacao *processar_atendimento(
         return &resp;
     }
 
-    /* cenario 4: usuario de outro estado */
+    /*
+     * CENARIO 4: Usuario de OUTRO estado
+     * Guarda quantos usuarios de outros estados vieram no vetor de 32 posicoes (27 estados),
+     * anota -1 no estado de origem (e +1 no nosso estado) para envio a Federacao via Socket TCP!
+     */
     uint8_t uf_orig = dados_u.codigo_estado;
     g_qtd_outros_estados[idx_matriz][uf_orig] += quantidade;
     g_saldo_outros_estados[idx_matriz][uf_orig] -= (int32_t)quantidade;
@@ -410,7 +474,7 @@ static RespOperacao *processar_atendimento(
     resp.vagas_consultas_municipio = mun->vagas_consultas;
     resp.estoque_reserva_estado = g_reserva_vacinas;
     resp.vagas_reserva_estado = g_reserva_consultas;
-    resp.federacao_notificada = 0;
+    resp.federacao_notificada = 0; /* Acumulado no vetor [2][32] para envio mensal/sob demanda a Federacao */
     snprintf(msg_buf, sizeof(msg_buf), "Cenario 4 (%s): %.160s", rotulo, det);
 
     registrar_ocorrencia(eh_consulta ? "CENARIO4_CONSULTA_OUTRO_UF" : "CENARIO4_VACINA_OUTRO_UF",
@@ -420,6 +484,9 @@ static RespOperacao *processar_atendimento(
     return &resp;
 }
 
+/* ============================================================================
+ * Procedimentos RPC expostos aos Municipios
+ * ============================================================================ */
 
 RespOperacao *registrar_vacinacao_1_svc(ReqVacinacao *req, struct svc_req *rqstp) {
     (void)rqstp;
@@ -694,8 +761,17 @@ RespOperacao *enviar_relatorio_federacao_1_svc(ReqRelatorio *req, struct svc_req
     int ok_fed = enviar_struct_para_federacao(FED_TIPO_BALANCO_MENSAL, 0u, resp_fed, sizeof(resp_fed));
     resp.status = ok_fed ? STATUS_OK : STATUS_ERRO_INTERNO;
     resp.federacao_notificada = ok_fed;
+    resp.estoque_reserva_estado = g_reserva_vacinas;
+    resp.vagas_reserva_estado = g_reserva_consultas;
+    if (req) {
+        EstadoMunicipioRuntime *mun = buscar_municipio_rt((uint16_t)req->codigo_solicitante);
+        if (mun) {
+            resp.estoque_vacinas_municipio = mun->estoque_vacinas;
+            resp.vagas_consultas_municipio = mun->vagas_consultas;
+        }
+    }
     snprintf(msg_buf, sizeof(msg_buf),
-             "Fechamento mensal (%s -> Federacao TCP porta %u): %.110s",
+             "Lote/fechamento (%s -> Federacao TCP porta %u): %.110s",
              g_cfg.estado_sigla, (unsigned int)g_cfg.federacao_porta, resp_fed);
 
     registrar_ocorrencia("ENVIO_MENSAL_FEDERACAO", "GERAL",
@@ -704,6 +780,9 @@ RespOperacao *enviar_relatorio_federacao_1_svc(ReqRelatorio *req, struct svc_req
     return &resp;
 }
 
+/* ============================================================================
+ * Dispatcher RPC (Skeleton)
+ * ============================================================================ */
 
 static void vacina_prog_1(struct svc_req *rqstp, SVCXPRT *transp) {
     union {
