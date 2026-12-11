@@ -19,13 +19,18 @@
 #include "../comum/estados_uf.h"
 #include "../comum/federacao_protocolo.h"
 
+/*
+ * Servidor Mock da Federacao (simula o PC do Prof. Claudio em Socket TCP porta 80 / configuravel).
+ * Recebe a struct PacoteFederacao (matriz [2][32] com os 27 estados, consultas e vacinas + CRC32)
+ * de multiplos estados (ex: Acre e Roraima) e consolida o balanco nacional em arquivo.
+ */
 
 static volatile sig_atomic_t g_rodando = 1;
 static int g_server_fd = -1;
 
 static uint32_t g_protocolos = 0;
 static uint32_t g_estados_recebidos[UF_VETOR_POSICOES];
-static int32_t  g_balanco_nacional[2][UF_VETOR_POSICOES];
+static int32_t  g_balanco_nacional[2][UF_VETOR_POSICOES]; /* [0]=consultas, [1]=vacinas */
 static uint32_t g_total_atend_fora[2][UF_VETOR_POSICOES];
 
 static void tratar_sinal(int sig) {
@@ -120,6 +125,7 @@ static void atender_estado(int cli_fd, const char *ip_cli) {
            pkt.vagas_total_consultas, pkt.necessidade_consultas,
            (unsigned int)pkt.municipio_alerta);
 
+    /* Consolida vetor de 32 posicoes (27 estados) para consultas [0] e vacinas [1] */
     for (uint8_t uf = 1; uf <= UF_TOTAL_ESTADOS; ++uf) {
         uint32_t qc = pkt.qtd_usuarios_outros_estados[FED_IDX_CONSULTAS][uf];
         uint32_t qv = pkt.qtd_usuarios_outros_estados[FED_IDX_VACINAS][uf];
@@ -143,8 +149,26 @@ static void atender_estado(int cli_fd, const char *ip_cli) {
 
     resp.status = 0;
     resp.protocolo = proto;
+    resp.vacinas_enviadas = 0;
+    resp.vagas_consultas_enviadas = 0;
+
+    if (pkt.tipo_pacote == FED_TIPO_BALANCO_MENSAL) {
+        if (pkt.necessidade_vacinas > 0) {
+            resp.vacinas_enviadas = pkt.necessidade_vacinas + 60u;
+        }
+        if (pkt.necessidade_consultas > 0) {
+            resp.vagas_consultas_enviadas = pkt.necessidade_consultas + 40u;
+        }
+        if (resp.vacinas_enviadas > 0 || resp.vagas_consultas_enviadas > 0) {
+            printf("    -> LOTE APROVADO PARA %s: +%u vacinas | +%u vagas de consulta\n",
+                   uf_sigla(uf_rem), resp.vacinas_enviadas, resp.vagas_consultas_enviadas);
+            fflush(stdout);
+        }
+    }
+
     snprintf(resp.mensagem, sizeof(resp.mensagem),
-             "%s recebido de %s (CRC32 OK)", tipo_str, uf_sigla(uf_rem));
+             "%s recebido de %s (lote +%u vac, +%u cons | CRC32 OK)",
+             tipo_str, uf_sigla(uf_rem), resp.vacinas_enviadas, resp.vagas_consultas_enviadas);
     ssize_t ignored = send(cli_fd, &resp, sizeof(resp), 0);
     (void)ignored;
 }

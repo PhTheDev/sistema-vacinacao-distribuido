@@ -81,6 +81,7 @@ static int testar_crc32_e_pacote_federacao(void) {
     VERIFICAR(crc32_validar_evento(&emp, UF_AC, 101u, 1u, "COVID-19", "VACINACAO", crc ^ 1u) == 0,
               "crc32 detecta bit adulterado");
 
+    /* Testa assinatura CRC32 da struct PacoteFederacao (matriz [2][32] / 27 estados) */
     PacoteFederacao pkt;
     memset(&pkt, 0, sizeof(pkt));
     pkt.tipo_pacote = FED_TIPO_BALANCO_MENSAL;
@@ -126,6 +127,7 @@ static int testar_configs_usuarios_e_arquivos(void) {
     VERIFICAR(u_hex != NULL && u_hex->dados.usuario_id == 2001ULL,
               "identifica usuario pela chave empacotada de 82 bits em hex");
 
+    /* Persistencia local com nome da cidade */
     const char *dir_mun = "data_test/mun_AC";
     const char *dir_est = "data_test/est_AC";
     remove("data_test/mun_AC/Rio_Branco_101.dat");

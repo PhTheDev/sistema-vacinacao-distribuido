@@ -8,7 +8,7 @@ rm -rf data
 
 # Para simular localmente sem precisar de sudo (porta 80 exige root no Linux),
 # criamos copias temporarias apontando a Federacao para porta 8080 TCP.
-# O config/federacao.conf original permanece na porta 80 TCP para o PC do Prof. Claudio.
+# O config/federacao.conf original permanece na porta 80 TCP para o PC do Prof. Claudio!
 CFG_AC="$TMP_CFG_DIR/sim_ac.conf"
 CFG_RR="$TMP_CFG_DIR/sim_rr.conf"
 sed 's/^federacao_porta = 80/federacao_porta = 8080/' config/federacao.conf > "$CFG_AC"

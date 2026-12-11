@@ -159,6 +159,7 @@ int mun_store_init(
     st->vagas_consultas = vagas_consultas_ini;
     st->proximo_id_local = 1u;
 
+    /* Cada arquivo dos 10+ municipios leva o NOME DA CIDADE como identificacao */
     snprintf(st->caminho_arquivo, sizeof(st->caminho_arquivo),
              "%s/%s_%u.dat", dir_efetivo, nome_cidade, (unsigned int)codigo_municipio);
 

@@ -58,6 +58,7 @@ int parse_uint64_estrito(const char *texto, uint64_t *out) {
     if (!texto || !out || *texto == '\0') {
         return -1;
     }
+    /* Rejeita espacos iniciais ou sinal negativo */
     if (!isdigit((unsigned char)texto[0])) {
         return -1;
     }

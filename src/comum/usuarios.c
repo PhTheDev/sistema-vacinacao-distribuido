@@ -80,6 +80,7 @@ const UsuarioCadastrado *usuarios_buscar_por_entrada(
 ) {
     if (!cad || !entrada || entrada[0] == '\0') return NULL;
 
+    /* 1. Tenta casar pela chave empacotada de 82 bits (22 hex chars, case-insensitive) */
     ChaveUsuarioEmpacotada emp;
     if (chave_de_hex(entrada, &emp) == 0) {
         for (size_t i = 0; i < cad->qtd; ++i) {
@@ -90,6 +91,7 @@ const UsuarioCadastrado *usuarios_buscar_por_entrada(
         return NULL;
     }
 
+    /* 2. Tambem aceita o usuario_id numerico (busca no cadastro e retorna a chave empacotada completa) */
     uint64_t uid = 0;
     if (parse_uint64_estrito(entrada, &uid) == 0) {
         for (size_t i = 0; i < cad->qtd; ++i) {
